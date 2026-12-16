@@ -1,5 +1,9 @@
 # Claude Desktop Background
 
+> **This is a fork** of [NQK923/claude-desktop-background](https://github.com/NQK923/claude-desktop-background), which is the original work of NQK923. All credit for the app goes there.
+>
+> What this fork changes: the image returns almost at once when you reopen a minimized Claude window (about 70 ms instead of about 510 ms, measured on a test window). To do that, it turns off Windows' open, minimize, restore and maximize animations for Claude's window while it runs, and reads Claude's theme a moment later instead of right as you switch back.
+
 Puts an image behind the Claude desktop app window on Windows and makes that window semi-transparent, so the image shows through.
 
 > Unofficial. Not affiliated with or endorsed by Anthropic. It does not modify the Claude app: it draws its own window under Claude's and changes that window's opacity through standard Windows APIs.
@@ -8,7 +12,7 @@ Puts an image behind the Claude desktop app window on Windows and makes that win
 
 - Background image follows each Claude window as it moves, resizes, minimizes, closes or changes virtual desktop (event-driven)
 - Works with several Claude windows at once
-- Smooth: attaches the moment Claude opens and eases opacity instead of jumping. While Windows animates opening or restoring, Claude stays opaque and the image waits; while it animates maximizing, restoring down or snapping, the image covers only what the old and new window share, so it never shows around the animating window and nothing flashes when it lands. Plain moves follow at once. Respects Windows' animation settings, waiting for nothing when they are off
+- Smooth: attaches the moment Claude opens and eases opacity instead of jumping. When Claude's window returns from minimized, the image is there at once, without Windows' animation. If Windows refuses to turn its animations off for the window, Claude stays opaque and the image waits while opening or restoring animates; while maximizing, restoring down or snapping animates, the image covers only what the old and new window share, so it never shows around the animating window and nothing flashes when it lands. Plain moves follow at once. Respects Windows' animation settings, waiting for nothing when they are off
 - Matches Windows 11's rounded corners (square when maximized or snapped), so no corner of the image shows outside Claude's
 - Option to keep the image out of screenshots and screen sharing (Teams, Zoom, Snipping Tool)
 - Start with Windows from the tray menu
@@ -29,11 +33,11 @@ Windows 10/11 with .NET Framework 4.x (built in). No other dependencies.
 
 ## Install
 
-1. Download `ClaudeBg.exe` from the [latest release](../../releases/latest) into a folder of its own.
+1. Download this repository into a folder of its own and [build `ClaudeBg.exe`](#build-it-yourself). This fork has no ready-made download; the [original project's releases](https://github.com/NQK923/claude-desktop-background/releases/latest) do, without the change above.
 2. Put a background image next to it named `bg.jpg`, or pick one later from the tray menu.
 3. Run `ClaudeBg.exe`. A "Claude background" icon appears in the tray. Tick **Start with Windows** in its menu to keep it.
 
-The exe is not code-signed, so Windows SmartScreen may warn on first run ("More info", then "Run anyway"). Each release lists the file's SHA256 so you can check the download, or build it yourself from source.
+The exe is not code-signed, so Windows SmartScreen may warn on first run ("More info", then "Run anyway"). The original project's releases list each file's SHA256 so you can check the download.
 
 ### Build it yourself
 

@@ -344,6 +344,7 @@ public static class ClaudeBg
         public int FadeStart;          // tick count it started at
         public bool Shown;             // false while hidden or minimized, so its next appearance animates
         public bool WasMinimized;      // how it went away, which decides how it comes back
+        public bool Instant;           // Windows' own animations are off for this window, so nothing is waited out
         public bool Landing;           // appearing: opaque, image out of sight, until Windows' animation ends
         public bool Moving;            // inside a drag or resize
         public int HoldUntil;          // tick count: when Windows' animation ends
@@ -378,6 +379,7 @@ public static class ClaudeBg
     static bool enabled = true;
     static bool claudeDark;
     static int lastThemeCheck = Environment.TickCount - 60000;
+    static bool themeCheckDue; // Claude came to the front: the next scan reads its theme
     static string logPath;
 
     static readonly WinEventProc winEventProc = OnWinEvent; // held in a field so the GC never frees it
@@ -434,6 +436,7 @@ public static class ClaudeBg
         {
             SetLayeredWindowAttributes(h, 0, 255, LWA_ALPHA);
             SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) & ~WS_EX_LAYERED);
+            SetTransitions(h, true);
         }
     }
 
@@ -523,7 +526,15 @@ public static class ClaudeBg
             {
                 SetLayeredWindowAttributes(a.Target, 0, 255, LWA_ALPHA);
                 SetWindowLong(a.Target, GWL_EXSTYLE, a.OriginalExStyle);
+                SetTransitions(a.Target, true);
             }
+    }
+
+    // Turns Windows' open, minimize, restore and maximize animations on or off for one window; false when refused.
+    static bool SetTransitions(IntPtr h, bool on)
+    {
+        int disabled = on ? 0 : 1;
+        return DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED, ref disabled, sizeof(int)) == 0;
     }
 
     static void Attach(IntPtr h)
@@ -532,6 +543,7 @@ public static class ClaudeBg
         GetWindowThreadProcessId(h, out a.Pid);
         a.OriginalExStyle = GetWindowLong(h, GWL_EXSTYLE);
         SetWindowLong(h, GWL_EXSTYLE, a.OriginalExStyle | WS_EX_LAYERED);
+        a.Instant = SetTransitions(h, false);
         WriteAlpha(a, 255); // starts opaque and fades in once its image is behind it
         var _ = a.Form.Handle;
         ApplyCaptureAffinity(a);
@@ -554,6 +566,7 @@ public static class ClaudeBg
         {
             SetLayeredWindowAttributes(a.Target, 0, 255, LWA_ALPHA);
             SetWindowLong(a.Target, GWL_EXSTYLE, a.OriginalExStyle);
+            SetTransitions(a.Target, true);
         }
         if (!a.Form.IsDisposed) a.Form.Dispose();
         if (!attached.Values.Any(x => x.Pid == a.Pid))
@@ -591,7 +604,8 @@ public static class ClaudeBg
         if (ev == EVENT_SYSTEM_FOREGROUND)
         {
             SyncAll();
-            if (attached.ContainsKey(GetAncestor(hwnd, GA_ROOTOWNER))) CheckTheme(false);
+            // The capture is slow, so it waits for the next scan instead of delaying the image.
+            if (attached.ContainsKey(GetAncestor(hwnd, GA_ROOTOWNER))) themeCheckDue = true;
             return;
         }
         if (idObject != 0) return;
@@ -758,6 +772,7 @@ public static class ClaudeBg
         var fh = a.Form.Handle;
         int now = Environment.TickCount;
         bool holding = unchecked(a.HoldUntil - now) > 0;
+        bool returning = false; // back from minimized or hidden with no animation: the image comes at once
 
         if (!a.Shown)
         {
@@ -765,12 +780,13 @@ public static class ClaudeBg
             // image there would show around it: it stays opaque without one until the animation is over.
             // Without the animation there is nothing to wait for.
             a.Shown = true;
-            bool animates = a.WasMinimized ? MinimizeAnimations() : Animations();
+            returning = a.Instant && !a.Last.IsEmpty;
+            bool animates = !returning && (a.WasMinimized ? MinimizeAnimations() : Animations());
             a.Landing = animates;
             a.HoldUntil = animates ? now + AnimationHoldMs : now;
             holding = animates;
         }
-        else if (rect.Size != a.Last.Size && !a.Moving && IsWindowVisible(fh) && Animations())
+        else if (rect.Size != a.Last.Size && !a.Moving && !a.Instant && IsWindowVisible(fh) && Animations())
         {
             // Maximizing, restoring down and snapping animate a picture of the window taken before, with
             // the opacity it had then, between its old and new frame: making it opaque now would not show.
@@ -800,7 +816,8 @@ public static class ClaudeBg
             return; // the opacity stays as it was, so the animation lands without a flash
         }
         PlaceBg(a, rect, rect);
-        SetAlpha(a, ToAlpha(Focused(a) ? cfg.Focused : cfg.Unfocused), true);
+        if (returning) a.Form.Update(); // painted before Claude turns see-through
+        SetAlpha(a, ToAlpha(Focused(a) ? cfg.Focused : cfg.Unfocused), !returning);
 
         // Keep the background on the same virtual desktop as its Claude window.
         Guid desk;
@@ -1400,7 +1417,8 @@ public static class ClaudeBg
                 if (IsWindow(a.Target) && enabled) Verify(a);
                 Sync(a);
             }
-            if (unchecked(Environment.TickCount - lastThemeCheck) > 60000) CheckTheme(false);
+            if (themeCheckDue || unchecked(Environment.TickCount - lastThemeCheck) > 60000) CheckTheme(false);
+            themeCheckDue = false;
             if (claudePids.Count > 64) claudePids.Clear(); // forget pids of processes long gone
         };
         var timer = new Timer { Interval = 2000 };
