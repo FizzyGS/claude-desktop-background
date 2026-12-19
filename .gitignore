@@ -9,3 +9,6 @@ settings.ini
 *.png
 *.bmp
 *.gif
+
+# pictures for the README
+!docs/*.png
